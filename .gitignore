@@ -1,0 +1,10 @@
+.env
+secrets.toml
+*.pyc
+__pycache__/
+.DS_Store
+*.egg-info/
+dist/
+build/
+.streamlit/secrets.toml
+practice_logs.db
