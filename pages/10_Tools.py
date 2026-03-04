@@ -1,6 +1,8 @@
 import streamlit as st
 import streamlit.components.v1 as components
 import random
+import re
+import plotly.graph_objects as go
 from google import genai
 from google.genai import types
 
@@ -13,25 +15,40 @@ from utils import (
     PIANO_COACH_INSTRUCTIONS,
     show_utilities_note,
     initialize_session_state,
+    render_sidebar_navigation,
+    show_page_quickstart,
+    show_recommended_next,
 )
 
-st.set_page_config(page_title="Studio Tools", page_icon="🎛️", layout="wide")
+st.set_page_config(page_title="Learning Tools", page_icon="🧰", layout="wide")
 
 # Initialize Gemini client and session state
 client = get_gemini_client()
 initialize_session_state()
+render_sidebar_navigation("pages/10_Tools.py")
 
 # --- PAGE LAYOUT ---
-st.title("🎛️ Tools")
+st.title("🧰 Learning Tools")
 st.write("Professional utilities for practice, timing, and theory mastery.")
 show_utilities_note()
+
+show_page_quickstart(
+    title="How to use Learning Tools",
+    steps=[
+        "Use Sound Check for tone and listening practice.",
+        "Use Rhythm Room to build timing consistency.",
+        "Use Theory Games for note recognition and ear training.",
+        "Use Pitch Visualizer to compare target vs detected notes.",
+    ],
+    tip="These tools are best used after a short Practice Rooms session.",
+)
 
 # Practice Streak Display
 st.metric("🔥 Daily Practice Streak", f"{st.session_state['streak_count']} days")
 st.divider()
 
 # Create tabs
-tab1, tab2, tab3 = st.tabs(["🎧 Sound Check", "🥁 Rhythm Room", "🃏 Theory Games"])
+tab1, tab2, tab3, tab4 = st.tabs(["🎧 Sound Check", "🥁 Rhythm Room", "🃏 Theory Games", "📈 Pitch Visualizer"])
 
 # ==========================================
 # TAB 1: SOUND CHECK
@@ -819,3 +836,84 @@ with tab3:
                 with st.chat_message("model"):
                     st.write("No API key configured. AI tutor unavailable.")
                 st.session_state.tutor_chat.append({"role": "model", "content": "No API key configured."})
+
+# ==========================================
+# TAB 4: PITCH VISUALIZER
+# ==========================================
+with tab4:
+    st.subheader("Pitch Visualizer")
+    st.caption("Compare target and detected notes on a semitone scale.")
+
+    note_index = {
+        "C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3,
+        "E": 4, "F": 5, "F#": 6, "Gb": 6, "G": 7, "G#": 8,
+        "Ab": 8, "A": 9, "A#": 10, "Bb": 10, "B": 11,
+    }
+
+    def note_to_value(note: str | None):
+        if not note:
+            return None
+        match = re.fullmatch(r"([A-G][#b]?)(\d)", note)
+        if not match:
+            return None
+        name, octave = match.group(1), int(match.group(2))
+        if name not in note_index:
+            return None
+        return octave * 12 + note_index[name]
+
+    target_note = st.session_state.get("target_key")
+    detected_note = st.session_state.get("last_detected_note")
+
+    c1, c2 = st.columns(2)
+    with c1:
+        st.info(f"Target: {target_note or 'None'}")
+    with c2:
+        st.info(f"Detected: {detected_note or 'None'}")
+
+    target_val = note_to_value(target_note)
+    detected_val = note_to_value(detected_note)
+
+    if target_val is None and detected_val is None:
+        st.warning("No pitch data yet. Generate/record a note in Practice Rooms → Pitch Analysis.")
+    else:
+        values = [v for v in [target_val, detected_val] if v is not None]
+        y_min, y_max = min(values) - 2, max(values) + 2
+
+        fig = go.Figure()
+        if target_val is not None:
+            fig.add_trace(go.Scatter(
+                x=["Target"],
+                y=[target_val],
+                mode="markers+text",
+                marker=dict(size=18),
+                text=[target_note],
+                textposition="top center",
+                name="Target",
+            ))
+
+        if detected_val is not None:
+            fig.add_trace(go.Scatter(
+                x=["Detected"],
+                y=[detected_val],
+                mode="markers+text",
+                marker=dict(size=18),
+                text=[detected_note],
+                textposition="top center",
+                name="Detected",
+            ))
+
+        fig.update_layout(
+            height=320,
+            margin=dict(l=20, r=20, t=20, b=20),
+            yaxis_title="Semitone scale",
+            yaxis=dict(range=[y_min, y_max]),
+            xaxis_title="",
+            showlegend=False,
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+show_recommended_next(
+    page_path="pages/20_Progress.py",
+    label="Review your Progress",
+    context="Check what improved and what to focus on next.",
+)

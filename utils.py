@@ -33,7 +33,7 @@ Context:
 - Tone down sycophantism; be an honest, grounded peer.
 """
 
-UTILITIES_NOTE = "Need extra self-guided reps? Open Utilities from the sidebar for Sound Check, Touch Lab, Rhythm Room, and Theory Games in one place."
+UTILITIES_NOTE = "Need extra self-guided reps? Open Learning Tools from the sidebar/menu for Sound Check, Touch Lab, Rhythm Room, Theory Games, and Pitch Visualizer in one place."
 PRACTICE_DB_NAME = "practice_logs.db"
 
 # --- FLASH FEEDBACK CSS ---
@@ -57,14 +57,169 @@ def show_flash(color: str):
 def show_utilities_note(on_utilities_page: bool = False):
     """Show a consistent note about where to find self-guided practice tools."""
     if on_utilities_page:
-        st.caption("Self-guided practice hub: Sound Check, Touch Lab, Rhythm Room, and Theory Games.")
+        st.caption("Self-guided practice hub: Sound Check, Touch Lab, Rhythm Room, Theory Games, and Pitch Visualizer.")
     else:
         st.caption(f"💡 {UTILITIES_NOTE}")
+
+
+def apply_mobile_practice_styles():
+    """Apply lightweight mobile-first spacing and typography tweaks for practice pages."""
+    st.markdown(
+        """
+        <style>
+        @media (max-width: 768px) {
+            .block-container {
+                padding-top: 1rem !important;
+                padding-left: 0.85rem !important;
+                padding-right: 0.85rem !important;
+                padding-bottom: 1.25rem !important;
+            }
+
+            h1 {
+                font-size: 1.55rem !important;
+                line-height: 1.25 !important;
+                margin-bottom: 0.4rem !important;
+            }
+
+            h2 {
+                font-size: 1.25rem !important;
+                line-height: 1.3 !important;
+                margin-top: 0.8rem !important;
+            }
+
+            div[data-testid="stMetricValue"] {
+                font-size: 1.2rem !important;
+            }
+
+            div.stButton > button,
+            div[data-testid="stPageLink-NavLink"] {
+                min-height: 2.5rem !important;
+            }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def show_page_quickstart(
+    title: str,
+    steps: list[str],
+    tip: str | None = None,
+    expanded: bool | None = None,
+    beginner_only: bool = False,
+):
+    """Show a compact first-time-user guide on a page."""
+    mode = st.session_state.get("experience_mode", "Beginner")
+    if beginner_only and mode != "Beginner":
+        return
+
+    if expanded is None:
+        expanded = mode == "Beginner"
+
+    with st.expander(f"🧭 {title}", expanded=expanded):
+        for index, step in enumerate(steps, start=1):
+            st.write(f"{index}. {step}")
+        if tip:
+            st.caption(f"Tip: {tip}")
+
+
+def show_recommended_next(page_path: str, label: str, context: str | None = None):
+    """Show a compact one-step next action at the end of a page."""
+    st.divider()
+    st.caption("Recommended next")
+    if context:
+        st.write(context)
+    st.page_link(page_path, label=f"➡️ {label}")
+
+
+def render_sidebar_navigation(current_page: str):
+    """Render a custom sidebar/menu navigation with collapsible Practice sub-pages."""
+    practice_root = ("pages/01_Practice_Rooms.py", "Practice Rooms")
+    practice_children = [
+        ("pages/02_Landmark_Drills.py", "↳ Landmark"),
+        ("pages/03_Pentascales.py", "↳ Pentascales"),
+        ("pages/04_Random_Note_Challenge.py", "↳ Random Note"),
+        ("pages/05_Pitch_Analysis.py", "↳ Pitch Analysis"),
+        ("pages/06_Fingering_Foundations.py", "↳ Fingering"),
+    ]
+
+    sidebar = st.sidebar
+    sidebar.markdown("### Navigation")
+
+    selected_mode = sidebar.radio(
+        "Learning Mode",
+        ["Beginner", "Intermediate"],
+        key="experience_mode",
+        horizontal=True,
+    )
+    saved_mode = get_app_setting("experience_mode", "Beginner")
+    if selected_mode != saved_mode:
+        set_app_setting("experience_mode", selected_mode)
+
+    if selected_mode == "Beginner":
+        sidebar.caption("Guidance is expanded by default.")
+    else:
+        sidebar.caption("Guidance is more compact.")
+
+    sidebar.page_link("main.py", label="🏠 Home")
+    sidebar.page_link(practice_root[0], label=f"🎹 {practice_root[1]}")
+
+    practice_section_paths = {practice_root[0], *(path for path, _ in practice_children)}
+    if current_page in practice_section_paths:
+        for path, label in practice_children:
+            sidebar.page_link(path, label=label)
+
+    sidebar.page_link("pages/10_Tools.py", label="🧰 Learning Tools")
+    sidebar.page_link("pages/20_Progress.py", label="📊 Progress")
+    sidebar.page_link("pages/30_Songs.py", label="🎵 Songs")
 
 
 def _practice_db_path() -> str:
     """Return absolute path to the local practice log database."""
     return str(Path(__file__).resolve().parent / PRACTICE_DB_NAME)
+
+
+def init_app_settings_db():
+    """Initialize lightweight key/value app settings storage."""
+    conn = sqlite3.connect(_practice_db_path())
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        )
+        """
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_app_setting(key: str, default: str | None = None) -> str | None:
+    """Read one app setting by key from SQLite."""
+    init_app_settings_db()
+    conn = sqlite3.connect(_practice_db_path())
+    row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
+    conn.close()
+    if row and len(row) > 0:
+        return row[0]
+    return default
+
+
+def set_app_setting(key: str, value: str):
+    """Write one app setting by key to SQLite."""
+    init_app_settings_db()
+    conn = sqlite3.connect(_practice_db_path())
+    conn.execute(
+        """
+        INSERT INTO app_settings (key, value)
+        VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        (key, value),
+    )
+    conn.commit()
+    conn.close()
 
 
 def init_practice_db():
@@ -413,6 +568,11 @@ def update_streak():
 
 def initialize_session_state():
     """Initialize all session state variables needed across the app."""
+    # Experience mode
+    if 'experience_mode' not in st.session_state:
+        saved_mode = get_app_setting("experience_mode", "Beginner")
+        st.session_state['experience_mode'] = saved_mode if saved_mode in {"Beginner", "Intermediate"} else "Beginner"
+
     # Accuracy tracking
     if 'accuracy' not in st.session_state:
         st.session_state['accuracy'] = {}
@@ -425,7 +585,7 @@ def initialize_session_state():
     
     # UI toggles
     if 'show_fingers' not in st.session_state:
-        st.session_state['show_fingers'] = False
+        st.session_state['show_fingers'] = (st.session_state.get('experience_mode') == "Beginner")
     if 'show_landmarks' not in st.session_state:
         st.session_state['show_landmarks'] = False
     

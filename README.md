@@ -1,14 +1,48 @@
 # art-of-the-virtuoso
-Piano teacher
 
-## Phases
+Piano practice and coaching app built with Streamlit.
 
-1. Finding Home Base
-2. Touch Lab drills
-3. Rhythm Room (sound analysis)
-4. The Jam (call & response with layered accompaniment)
-5. The Song Deconstructor (upload a track to extract melody and get stylistic tips)
+## Navigation
 
-## Phase 4: Creative Synthesis (The Jam)
+Open the app with:
 
-This workspace now includes a `Call and Response` module where the AI plays a random three-note melody and the user records their attempt to echo it back. Accuracy is tracked and as you succeed the background drone gains "orchestral" layers (strings, pads, light percussion). A mood toggle lets you switch the drone between **Major** (bright) and **Minor** (tense), altering the feel and encouraging new haptic landmark exploration.
+```bash
+streamlit run main.py
+```
+
+Use the sidebar pages:
+
+- **Practice Rooms** (hub)
+- **Landmark Drills**
+- **Pentascales**
+- **Random Note Challenge**
+- **Pitch Analysis**
+- **Learning Tools**
+- **Progress**
+- **Songs**
+
+## Practice Rooms Structure
+
+The old single **Practice** page is now split into focused rooms:
+
+1. **Landmark Drills**
+2. **Pentascales**
+3. **Random Note Challenge**
+4. **Pitch Analysis**
+	- Visual Pitch Analyzer
+	- Pitch Check
+	- Sing Then Play
+	- Touch Lab
+
+This keeps each practice mode simpler while preserving shared session progress and tracking.
+
+## Project History
+
+For dated updates, see [CHANGELOG.md](CHANGELOG.md).
+
+## Contribution Templates
+
+- Pull request template: [.github/pull_request_template.md](.github/pull_request_template.md)
+- Commit message template: [.github/commit_template.txt](.github/commit_template.txt)
+
+Date convention: use ISO format `YYYY-MM-DD`.

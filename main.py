@@ -1,13 +1,31 @@
 import streamlit as st
 
-from utils import initialize_session_state, show_utilities_note
+from utils import initialize_session_state, show_utilities_note, render_sidebar_navigation, show_page_quickstart, show_recommended_next
 
 st.set_page_config(page_title="Art of the Virtuoso", page_icon="🎹", layout="wide")
 initialize_session_state()
+render_sidebar_navigation("main.py")
 
 st.title("🎹 Art of the Virtuoso")
 st.write("Welcome. This home page is your simple dashboard.")
 show_utilities_note()
+
+show_page_quickstart(
+    title="First Session (2-5 minutes)",
+    steps=[
+        "Open Practice Rooms and choose Landmark or Random Note.",
+        "Go to Pitch Analysis for a quick note-recognition skills check.",
+        "Open Learning Tools for extra drills (Rhythm/Theory/Pitch Visualizer).",
+        "Return to Progress to see streak, accuracy, and focus notes.",
+    ],
+    tip="If you are on mobile, open navigation from the menu (hamburger) icon.",
+)
+
+start_col1, start_col2 = st.columns(2)
+with start_col1:
+    st.page_link("pages/01_Practice_Rooms.py", label="🚀 Start Practice Rooms")
+with start_col2:
+    st.page_link("pages/05_Pitch_Analysis.py", label="🎤 Open Pitch Analysis")
 
 st.markdown("---")
 
@@ -33,26 +51,31 @@ st.markdown("---")
 
 # --- STARTER-FRIENDLY ORIENTATION ---
 st.subheader("Start Here")
-st.caption("Use the sidebar to open each page. Main page = overview. Practice pages = action.")
+st.caption("Use the sidebar/menu to open each page. Main page = overview. Practice Rooms = action.")
 
 c1, c2 = st.columns(2)
 with c1:
     st.write("**Core Practice**")
-    st.write("- Practice")
-    st.write("- Tools")
+    st.write("- Practice Rooms")
+    st.write("- Learning Tools")
     st.write("- Songs")
 with c2:
     st.write("**Tracking & Support**")
     st.write("- Progress")
-    st.write("- Utilities (self-guided fallback practice)")
 
 st.markdown("---")
 
 if total_attempts == 0:
-    st.info("No practice data yet. Start with Practice, then return here to track progress.")
+    st.info("No practice data yet. Start with Practice Rooms, then return here to track progress.")
 else:
     focus_keys = [k for k, v in accuracy_data.items() if v.get("incorrect", 0) >= 2][:8]
     if focus_keys:
         st.warning("Suggested focus keys: " + ", ".join(focus_keys))
     else:
         st.success("Great momentum. No high-friction keys detected right now.")
+
+show_recommended_next(
+    page_path="pages/01_Practice_Rooms.py",
+    label="Go to Practice Rooms",
+    context="Start drills and set a target note.",
+)

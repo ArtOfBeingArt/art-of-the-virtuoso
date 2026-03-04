@@ -1,160 +1,128 @@
+import re
 import streamlit as st
-import random
-from google import genai
 from google.genai import types
+import plotly.graph_objects as go
 
-# Import shared utilities
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
+
 from utils import (
     get_gemini_client,
     PIANO_COACH_INSTRUCTIONS,
     show_flash,
-    show_piano_map,
-    show_utilities_note,
     initialize_session_state,
-    log_practice_attempt
+    log_practice_attempt,
+    render_sidebar_navigation,
+    apply_mobile_practice_styles,
+    show_page_quickstart,
+    show_recommended_next,
 )
 
-st.set_page_config(page_title="Practice", page_icon="🎹", layout="wide")
-
-# Initialize Gemini client and session state
-client = get_gemini_client()
+st.set_page_config(page_title="Pitch Analysis", page_icon="🎤", layout="wide")
 initialize_session_state()
+render_sidebar_navigation("pages/05_Pitch_Analysis.py")
+apply_mobile_practice_styles()
+client = get_gemini_client()
 
-# --- MAIN PAGE ---
-st.title("🎹 Practice")
-st.write("Research-backed drills to build muscle memory through touch and sound.")
-show_utilities_note()
+st.title("🎤 Pitch Analysis")
+st.write("Use Pitch Check, Sing Then Play, and Touch Lab in one room.")
 
-# Practice Streak Display
-streak_col1, streak_col2 = st.columns([4, 1])
-with streak_col1:
-    st.metric("🔥 Daily Practice Streak", f"{st.session_state['streak_count']} days")
-with streak_col2:
-    pass  # space for alignment
+show_page_quickstart(
+    title="How to use Pitch Analysis",
+    steps=[
+        "Set a target note in Practice Rooms (or Random Note Challenge).",
+        "Use Part 1: Pitch Check to run a note-recognition skills check.",
+        "Use Part 2: Sing Then Play to train ear-to-hand connection.",
+        "Use Touch Lab for chord-shape reinforcement.",
+    ],
+    tip="If there is no target note yet, generate one first from Practice Rooms.",
+)
 
-# Button to open piano map
-if st.button("🎹 Open Piano Reference", use_container_width=True, type="primary"):
-    show_piano_map()
-
-st.divider()
-
-# --- LANDMARK DRILLS ---
-st.header("🎯 Landmark Drills")
-st.write("Master the three essential tactile anchors: **F**, **B**, and **C4**.")
-
-landmark_options = ["F4", "B4", "C4"]
-drill_col1, drill_col2 = st.columns(2)
-
-with drill_col1:
-    if st.button("🔄 Start Landmark Drill", use_container_width=True):
-        target = random.choice(landmark_options)
-        st.session_state['target_key'] = target
-        st.session_state['current_drill'] = "landmark"
-        st.session_state['wait_mode'] = True
-        if client:
-            try:
-                prompt = f"Ask the student to find {target} using haptic cues (group patterns of black keys). Keep it brief and encouraging."
-                response = client.models.generate_content(
-                    model="gemini-2.5-flash",
-                    config=types.GenerateContentConfig(system_instruction=PIANO_COACH_INSTRUCTIONS),
-                    contents=[prompt]
-                )
-                st.session_state['drill_instruction'] = response.text
-            except Exception as e:
-                st.session_state['drill_instruction'] = f"Find {target} by feeling for the black key groups."
-        else:
-            st.session_state['drill_instruction'] = f"Find {target} by feeling for the black key groups."
-        st.rerun()
-
-with drill_col2:
-    if st.button("Clear Drill", use_container_width=True):
-        st.session_state['target_key'] = None
-        st.session_state['current_drill'] = None
-        st.session_state['wait_mode'] = False
-        st.session_state.pop('drill_instruction', None)
-        st.rerun()
-
-if st.session_state.get('drill_instruction'):
-    st.info(st.session_state['drill_instruction'])
-
-if st.session_state.get('wait_mode'):
-    st.warning("⏸️ **Wait Mode Active:** Play the correct note to continue.")
-
-st.divider()
-
-# --- PENTASCALES DRILL ---
-st.header("🎼 Pentascales: The Five-Finger Pattern")
-st.write("Build dexterity with the foundational **C-D-E-F-G** pattern.")
-
-pentascales = {
-    "C Pentascale": ["C4", "D4", "E4", "F4", "G4"],
-    "G Pentascale": ["G4", "A4", "B4", "C5", "D5"],
-    "F Pentascale": ["F4", "G4", "A4", "A#4", "C5"]
+NOTE_INDEX = {
+    "C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3,
+    "E": 4, "F": 5, "F#": 6, "Gb": 6, "G": 7, "G#": 8,
+    "Ab": 8, "A": 9, "A#": 10, "Bb": 10, "B": 11,
 }
 
-penta_col1, penta_col2 = st.columns(2)
-with penta_col1:
-    selected_penta = st.selectbox("Choose a pentascale:", list(pentascales.keys()))
 
-with penta_col2:
-    if st.button("🎵 Start Pentascale Drill", use_container_width=True):
-        pattern = pentascales[selected_penta]
-        st.session_state['target_key'] = pattern[0]  # Start with first note
-        st.session_state['current_drill'] = "pentascale"
-        st.session_state['pentascale_pattern'] = pattern
-        st.session_state['pentascale_index'] = 0
-        st.session_state['wait_mode'] = True
-        st.session_state['drill_instruction'] = f"Play the {selected_penta}: {' → '.join(pattern)}"
-        st.rerun()
+def note_to_value(note: str | None):
+    if not note or len(note) < 2:
+        return None
+    match = re.fullmatch(r"([A-G][#b]?)(\d)", note)
+    if not match:
+        return None
+    name, octave = match.group(1), int(match.group(2))
+    if name not in NOTE_INDEX:
+        return None
+    return octave * 12 + NOTE_INDEX[name]
 
-if st.session_state.get('pentascale_pattern'):
-    pattern = st.session_state['pentascale_pattern']
-    idx = st.session_state.get('pentascale_index', 0)
-    st.info(f"**Pattern:** {' → '.join(pattern)}")
-    if idx < len(pattern):
-        st.write(f"**Next note:** {pattern[idx]}")
+
+def render_pitch_analyzer(target_note: str | None, detected_note: str | None):
+    target_val = note_to_value(target_note)
+    detected_val = note_to_value(detected_note)
+
+    if target_val is None and detected_val is None:
+        st.caption("Pitch graph appears after a target or detected note is available.")
+        return
+
+    values = [v for v in [target_val, detected_val] if v is not None]
+    y_min, y_max = min(values) - 2, max(values) + 2
+    fig = go.Figure()
+
+    if target_val is not None:
+        fig.add_trace(go.Scatter(
+            x=["Target"],
+            y=[target_val],
+            mode="markers+text",
+            marker=dict(size=18),
+            text=[target_note],
+            textposition="top center",
+            name="Target",
+        ))
+
+    if detected_val is not None:
+        fig.add_trace(go.Scatter(
+            x=["Detected"],
+            y=[detected_val],
+            mode="markers+text",
+            marker=dict(size=18),
+            text=[detected_note],
+            textposition="top center",
+            name="Detected",
+        ))
+
+    fig.update_layout(
+        height=320,
+        margin=dict(l=20, r=20, t=20, b=20),
+        yaxis_title="Semitone scale",
+        yaxis=dict(range=[y_min, y_max]),
+        xaxis_title="",
+        showlegend=False,
+    )
+    st.plotly_chart(fig, use_container_width=True)
+
+target = st.session_state.get('target_key')
+if target:
+    st.success(f"Current target note: **{target}**")
+else:
+    st.info("No active target note. Generate one in Random Note Challenge or start a drill room.")
 
 st.divider()
 
-# --- RANDOM NOTE CHALLENGE ---
-st.header("🎲 Random Note Challenge")
-st.write("Generate a random note, then play it for pitch verification below.")
-
-challenge_col1, challenge_col2 = st.columns([2, 1])
-with challenge_col1:
-    if st.button("🎲 Generate Random Note", use_container_width=True, type="primary"):
-        # Generate random note from practical range
-        note_names = ["C", "D", "E", "F", "G", "A", "B"]
-        octaves = [3, 4, 5]  # Practical singing/playing range
-        random_note = f"{random.choice(note_names)}{random.choice(octaves)}"
-        st.session_state['pitch_challenge_note'] = random_note
-        st.session_state['target_key'] = random_note
-        st.rerun()
-
-with challenge_col2:
-    if st.session_state.get('pitch_challenge_note'):
-        if st.button("Clear Challenge", use_container_width=True):
-            st.session_state.pop('pitch_challenge_note', None)
-            st.session_state.pop('target_key', None)
-            st.rerun()
-
-if st.session_state.get('pitch_challenge_note'):
-    target_note = st.session_state['pitch_challenge_note']
-    st.markdown(f"""<div style='text-align: center; padding: 30px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 15px; margin: 20px 0;'>
-        <h1 style='color: white; font-size: 72px; margin: 0; text-shadow: 2px 2px 4px rgba(0,0,0,0.3);'>{target_note}</h1>
-        <p style='color: rgba(255,255,255,0.9); font-size: 18px; margin-top: 10px;'>Your target note</p>
-    </div>""", unsafe_allow_html=True)
+st.header("📈 Visual Pitch Analyzer")
+st.caption("Visual compare of your target note and latest detected note.")
+render_pitch_analyzer(
+    st.session_state.get('target_key'),
+    st.session_state.get('last_detected_note')
+)
 
 st.divider()
 
-# --- PITCH ANALYSIS ---
 st.header("🎤 Part 1: Pitch Check")
 st.write("Record yourself playing the note, then submit for analysis.")
 
-audio_input = st.audio_input("Record your note")
+audio_input = st.audio_input("Record your note", key="pitch_check_audio")
 
 if audio_input:
     if st.button("🔍 Analyze Pitch", use_container_width=True):
@@ -163,7 +131,7 @@ if audio_input:
                 prompt = "Listen to this audio and report the pitch in scientific notation."
                 if st.session_state.get('target_key'):
                     prompt += f" Then tell me if it matches {st.session_state['target_key']}."
-                
+
                 if client:
                     response = client.models.generate_content(
                         model="gemini-2.5-flash",
@@ -179,30 +147,27 @@ if audio_input:
                     text = response.text
                     st.success(text)
 
-                    # Parse recognized note
-                    import re
                     match = re.search(r"([A-G][#b]?\d)", text)
                     if match:
                         recognized = match.group(1)
-                        target = st.session_state.get('target_key')
-                        
-                        if target:
-                            is_correct = (recognized == target)
+                        st.session_state['last_detected_note'] = recognized
+                        target_note = st.session_state.get('target_key')
+
+                        if target_note:
+                            is_correct = (recognized == target_note)
                             log_practice_attempt(
-                                module="Practice",
+                                module="Practice Rooms",
                                 source="pitch_check",
                                 is_correct=is_correct,
-                                target_note=target,
+                                target_note=target_note,
                                 detected_note=recognized,
                                 feedback=text,
                             )
                             if is_correct:
-                                # CORRECT
                                 st.session_state['consecutive_correct'] += 1
                                 show_flash('green')
                                 st.success(f"✅ Correct! You played {recognized}")
-                                
-                                # Handle pentascale progression
+
                                 if st.session_state.get('current_drill') == "pentascale":
                                     pattern = st.session_state['pentascale_pattern']
                                     idx = st.session_state.get('pentascale_index', 0) + 1
@@ -216,17 +181,14 @@ if audio_input:
                                         st.session_state['current_drill'] = None
                                         st.session_state.pop('pentascale_pattern', None)
                                 else:
-                                    # Exit wait mode for landmark drills
                                     st.session_state['wait_mode'] = False
                             else:
-                                # INCORRECT
                                 st.session_state['consecutive_correct'] = 0
                                 show_flash('red')
-                                st.warning(f"❌ Expected {target}, heard {recognized}. Try again!")
+                                st.warning(f"❌ Expected {target_note}, heard {recognized}. Try again!")
                         else:
-                            # No target, just log
                             log_practice_attempt(
-                                module="Practice",
+                                module="Practice Rooms",
                                 source="pitch_check_free_play",
                                 is_correct=True,
                                 target_note=recognized,
@@ -242,7 +204,6 @@ if audio_input:
 
 st.divider()
 
-# --- SING THEN PLAY ---
 st.header("🎵 Part 2: Sing Then Play")
 st.write("**Rule:** If you can sing it, you can play it. Practice ear-to-hand coordination.")
 
@@ -254,8 +215,9 @@ if 'sing_recording' not in st.session_state:
 sing_col1, sing_col2 = st.columns([2, 1])
 with sing_col1:
     if st.button("🎲 Generate Sing-Then-Play Challenge", use_container_width=True, type="primary"):
+        import random
         note_names = ["C", "D", "E", "F", "G", "A", "B"]
-        octaves = [3, 4]  # Vocal-friendly range
+        octaves = [3, 4]
         random_note = f"{random.choice(note_names)}{random.choice(octaves)}"
         st.session_state['sing_challenge_note'] = random_note
         st.session_state['sing_recording'] = None
@@ -276,15 +238,15 @@ if st.session_state['sing_challenge_note']:
         <h2 style='color: white; font-size: 56px; margin: 0; text-shadow: 2px 2px 4px rgba(0,0,0,0.3);'>{challenge_note}</h2>
         <p style='color: rgba(255,255,255,0.9); font-size: 16px; margin-top: 10px;'>Sing/hum this note, then play it</p>
     </div>""", unsafe_allow_html=True)
-    
+
     step_col1, step_col2 = st.columns(2)
-    
+
     with step_col1:
         st.subheader("Step 1: Sing/Hum")
         sing_audio = st.audio_input("Record yourself singing/humming the note", key="sing_audio_input")
         if sing_audio:
             st.session_state['sing_recording'] = sing_audio
-    
+
     with step_col2:
         st.subheader("Step 2: Play It")
         if st.session_state.get('sing_recording'):
@@ -293,13 +255,12 @@ if st.session_state['sing_challenge_note']:
                 st.session_state['play_recording'] = play_audio
         else:
             st.info("Complete Step 1 first")
-    
+
     if st.session_state.get('sing_recording') and st.session_state.get('play_recording'):
         if st.button("✨ Analyze Both Recordings", use_container_width=True, type="primary"):
             with st.spinner("Comparing your singing to your playing..."):
                 try:
                     if client:
-                        # Analyze singing
                         sing_prompt = f"Listen to this audio. The person is trying to sing/hum the note {challenge_note}. What pitch do you hear in scientific notation? Be brief."
                         sing_response = client.models.generate_content(
                             model="gemini-2.5-flash",
@@ -312,9 +273,8 @@ if st.session_state['sing_challenge_note']:
                                 )
                             ]
                         )
-                        
-                        # Analyze playing
-                        play_prompt = f"Listen to this piano note. What pitch do you hear in scientific notation? Be brief."
+
+                        play_prompt = "Listen to this piano note. What pitch do you hear in scientific notation? Be brief."
                         play_response = client.models.generate_content(
                             model="gemini-2.5-flash",
                             config=types.GenerateContentConfig(system_instruction=PIANO_COACH_INSTRUCTIONS),
@@ -326,28 +286,26 @@ if st.session_state['sing_challenge_note']:
                                 )
                             ]
                         )
-                        
+
                         st.write("**🎤 Your singing:**", sing_response.text)
                         st.write("**🎹 Your playing:**", play_response.text)
-                        
-                        # Parse notes
-                        import re
+
                         sing_match = re.search(r"([A-G][#b]?\d)", sing_response.text)
                         play_match = re.search(r"([A-G][#b]?\d)", play_response.text)
-                        
+
                         if sing_match and play_match:
                             sung_note = sing_match.group(1)
                             played_note = play_match.group(1)
                             is_correct = (played_note == challenge_note)
                             log_practice_attempt(
-                                module="Practice",
+                                module="Practice Rooms",
                                 source="sing_then_play",
                                 is_correct=is_correct,
                                 target_note=challenge_note,
                                 detected_note=played_note,
                                 feedback=f"sung={sung_note}; played={played_note}",
                             )
-                            
+
                             if sung_note == played_note:
                                 st.balloons()
                                 st.success(f"🎉 Perfect match! You sang {sung_note} and played {played_note}. You've proven: **If you can sing it, you can play it!**")
@@ -362,8 +320,7 @@ if st.session_state['sing_challenge_note']:
 
 st.divider()
 
-# --- TOUCH LAB: CHORD VISUALIZER ---
-st.header("🎹 Touch Lab: Chord Visualizer")
+st.header("🎹 Touch Lab")
 st.write("Visual reference for common chord shapes.")
 
 chord_library = {
@@ -375,14 +332,10 @@ chord_library = {
     "D Minor": ["D", "F", "A"]
 }
 
-chord_col1, chord_col2 = st.columns(2)
-with chord_col1:
-    selected_chord = st.selectbox("Select a chord:", list(chord_library.keys()))
-
+selected_chord = st.selectbox("Select a chord:", list(chord_library.keys()))
 notes_in_chord = chord_library[selected_chord]
 st.info(f"**{selected_chord}** contains: **{', '.join(notes_in_chord)}**")
 
-# Simple keyboard visualization
 keyboard_layout = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 key_cols = st.columns(len(keyboard_layout))
 
@@ -393,18 +346,8 @@ for i, note in enumerate(keyboard_layout):
         else:
             st.button(note, type="secondary", use_container_width=True, key=f"chord_key_off_{note}")
 
-st.divider()
-
-# --- HAPTIC STRATEGY REMINDER ---
-st.markdown("""
-### 🖐️ Haptic Strategy
-Feel for the **Group of Two** black keys:
-1. The white key to their immediate **left** is a **C**.
-2. The white key to their immediate **right** is an **E**.
-
-Feel for the **Group of Three** black keys:
-1. The white key to their immediate **left** is an **F**.
-2. The white key to their immediate **right** is a **B**.
-
-**Middle C (C4)** is the 4th 'C' from the left on an 88-key piano.
-""")
+show_recommended_next(
+    page_path="pages/10_Tools.py",
+    label="Continue in Learning Tools",
+    context="Use Rhythm Room, Theory Games, or Pitch Visualizer for extra reps.",
+)

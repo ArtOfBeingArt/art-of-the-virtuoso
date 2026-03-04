@@ -19,6 +19,9 @@ from utils import (
     get_recent_attempts,
     export_attempts_csv,
     reset_all_practice_data,
+    render_sidebar_navigation,
+    show_page_quickstart,
+    show_recommended_next,
 )
 
 st.set_page_config(page_title="Performance Tracker", page_icon="📊", layout="wide")
@@ -26,6 +29,7 @@ st.set_page_config(page_title="Performance Tracker", page_icon="📊", layout="w
 # Initialize Gemini client and session state
 client = get_gemini_client()
 initialize_session_state()
+render_sidebar_navigation("pages/20_Progress.py")
 
 # --- UPDATE PRACTICE STREAK (called from utils)---
 
@@ -33,6 +37,17 @@ initialize_session_state()
 st.title("📊 Progress")
 st.write("Visual analytics of your keyboard mastery journey.")
 show_utilities_note()
+
+show_page_quickstart(
+    title="How to use Progress",
+    steps=[
+        "Check Teacher Summary for today's attempts and focus note.",
+        "Use Keyboard Heat Map to spot mastered vs struggling keys.",
+        "Use Practice Mode if you want quick assessed reps from this page.",
+        "Download the CSV log for longer-term tracking.",
+    ],
+    tip="If your charts are empty, do a few reps in Practice Rooms first.",
+)
 
 # --- TEACHER SUMMARY ---
 st.subheader("🧑‍🏫 Teacher Summary")
@@ -275,7 +290,7 @@ if accuracy_data:
         total = stats['correct'] + stats['incorrect']
         st.write(f"**{key}**: {total} attempts ({stats['correct']} correct, {stats['incorrect']} incorrect)")
 else:
-    st.info("No practice data yet. Start drilling in the Haptic Lessons page!")
+    st.info("No practice data yet. Start drilling in Practice Rooms!")
 
 st.divider()
 
@@ -436,4 +451,9 @@ st.download_button(
     file_name="practice_log_export.csv",
     mime="text/csv",
     use_container_width=True,
+)
+
+show_recommended_next(
+    page_path="pages/01_Practice_Rooms.py",
+    label="Start another Practice Rooms cycle",
 )

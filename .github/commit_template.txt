@@ -1,0 +1,12 @@
+type(scope): short summary
+
+Why:
+- 
+
+What changed:
+- 
+
+Validation:
+- 
+
+Date: YYYY-MM-DD

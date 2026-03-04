@@ -1,11 +1,25 @@
 # Code Duplication Refactoring - Complete
 
-**Date:** March 3, 2026  
+**Date:** 2026-03-03  
 **Status:** ✅ Complete
 
 ## Summary of Changes
 
 Consolidated duplicate functions and constants across all pages into a centralized `utils.py` file to eliminate code duplication and create a single source of truth.
+
+### Naming Context (Historical vs Current)
+
+This document includes **historical page names** from the 2026-03-03 refactor snapshot.
+
+- `01_Haptic_Lessons.py` → now represented by **Practice Rooms** pages:
+    - `pages/01_Practice_Rooms.py`
+    - `pages/02_Landmark_Drills.py`
+    - `pages/03_Pentascales.py`
+    - `pages/04_Random_Note_Challenge.py`
+    - `pages/05_Pitch_Analysis.py`
+- `10_Studio_Tools.py` → current `pages/10_Tools.py`
+- `20_Performance_Tracker.py` → current `pages/20_Progress.py`
+- `30_Song_Deconstructor.py` → current `pages/30_Songs.py`
 
 ---
 
@@ -59,7 +73,7 @@ Consolidated duplicate functions and constants across all pages into a centraliz
 
 ---
 
-## Validation Results
+## Validation Results (Historical Snapshot: 2026-03-03)
 
 ✅ All pages compile successfully:
 - `01_Haptic_Lessons.py`
@@ -71,9 +85,9 @@ Consolidated duplicate functions and constants across all pages into a centraliz
 
 ---
 
-## ⚠️ Legacy Pages Issue
+## ⚠️ Legacy Pages Issue (Historical Snapshot: 2026-03-03)
 
-The old pages (1-4) are still present and **still appear in the Streamlit sidebar**:
+At that time, the old pages (1-4) were still present and appearing in the Streamlit sidebar:
 - `pages/1_Sound_Check.py` (now in 10_Studio_Tools.py Tab 1)
 - `pages/2_Touch_Lab.py` (now in 01_Haptic_Lessons.py)
 - `pages/3_Rhythm_Room.py` (now in 10_Studio_Tools.py Tab 2)
@@ -136,3 +150,32 @@ update_streak()
 2. Consider moving `main.py` to also use `utils.py` for consistency
 3. Add import checks to prevent circular dependencies
 4. Test the app with `streamlit run main.py` to verify all pages work correctly
+
+---
+
+## Update: Practice Rooms Migration
+
+**Date:** 2026-03-04  
+**Status:** ✅ Complete
+
+### What changed
+
+- Renamed the old single **Practice** page into a **Practice Rooms** hub.
+- Split one large practice workflow into focused room pages:
+    - `pages/01_Practice_Rooms.py`
+    - `pages/02_Landmark_Drills.py`
+    - `pages/03_Pentascales.py`
+    - `pages/04_Random_Note_Challenge.py`
+    - `pages/05_Pitch_Analysis.py`
+- Updated home page wording in `main.py` from "Practice" to "Practice Rooms".
+- Updated `README.md` navigation and page descriptions to match the room-based structure.
+
+### Functional notes
+
+- Session-state based practice flow remains shared across rooms (targets/drill state persist as users move between pages).
+- `Pitch Analysis` now hosts:
+    - Visual Pitch Analyzer
+    - Pitch Check
+    - Sing Then Play
+    - Touch Lab
+- Practice logging remains intact via `log_practice_attempt()` with module label `Practice Rooms` for migrated flows.

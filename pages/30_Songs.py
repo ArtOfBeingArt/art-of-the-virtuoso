@@ -13,6 +13,9 @@ from utils import (
     show_utilities_note,
     initialize_session_state,
     log_practice_attempt,
+    render_sidebar_navigation,
+    show_page_quickstart,
+    show_recommended_next,
 )
 
 st.set_page_config(page_title="Song Deconstructor", page_icon="🎵", layout="wide")
@@ -20,11 +23,23 @@ st.set_page_config(page_title="Song Deconstructor", page_icon="🎵", layout="wi
 # Initialize Gemini client and session state
 client = get_gemini_client()
 initialize_session_state()
+render_sidebar_navigation("pages/30_Songs.py")
 
 # --- PAGE LAYOUT ---
 st.title("🎵 Songs")
 st.write("Learn the music you love through AI-powered melody extraction.")
 show_utilities_note()
+
+show_page_quickstart(
+    title="How to use Songs",
+    steps=[
+        "Upload a short audio clip to extract melody notes.",
+        "Review the extracted note sequence and tips.",
+        "Send notes to Progress/Practice flow for focused drills.",
+        "Optional: use Jam Session for creative landmark reps.",
+    ],
+    tip="Short, clean clips produce better note extraction.",
+)
 
 # Practice Streak Display
 streak_col1, streak_col2 = st.columns([3, 1])
@@ -335,3 +350,8 @@ for technique, details in techniques.items():
     with st.expander(f"{details['icon']} {technique}"):
         st.write(f"**What it is**: {details['description']}")
         st.write(f"**Example**: {details['example']}")
+
+show_recommended_next(
+    page_path="pages/20_Progress.py",
+    label="See impact in Progress",
+)
