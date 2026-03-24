@@ -163,6 +163,7 @@ def render_sidebar_navigation(current_page: str):
         sidebar.caption("Guidance is more compact.")
 
     sidebar.page_link("main.py", label="🏠 Home")
+    sidebar.page_link("pages/00_AI_Mentor.py", label="😼 AI Mentor")
     sidebar.page_link(practice_root[0], label=f"🎹 {practice_root[1]}")
 
     practice_section_paths = {practice_root[0], *(path for path, _ in practice_children)}
