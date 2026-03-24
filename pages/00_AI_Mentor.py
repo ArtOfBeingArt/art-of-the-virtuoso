@@ -143,11 +143,27 @@ def build_summary(rows: list[dict]) -> dict:
     }
 
 
-def fallback_briefing(summary: dict) -> str:
+def fallback_next_ten(mode: str) -> str:
+    if mode == "Intermediate":
+        return (
+            "1) Open Practice Rooms → Pentascales for 3 minutes (clean tempo, no tension).\n"
+            "2) Open Pitch Analysis for 4 minutes of note-recognition + sing-then-play reps.\n"
+            "3) Open Learning Tools → Rhythm Room or Pitch Visualizer for 3 minutes to tighten timing/intonation."
+        )
+
+    return (
+        "1) Open Practice Rooms → Landmark Drills for 3 minutes.\n"
+        "2) Open Pitch Analysis and run note-recognition checks for 4 minutes.\n"
+        "3) Open Learning Tools → Pitch Visualizer for 3 minutes and compare target vs detected notes."
+    )
+
+
+def fallback_briefing(summary: dict, mode: str) -> str:
     attempts = summary["attempts"]
     acc = summary["accuracy_pct"]
     focus = ", ".join(summary["top_focus"][:3]) or "C4, F4, B4"
     wins = ", ".join(summary["top_wins"][:3]) or "steady effort"
+    next_ten = fallback_next_ten(mode)
 
     return (
         "**Wins**\n"
@@ -156,24 +172,30 @@ def fallback_briefing(summary: dict) -> str:
         "**Focus**\n"
         f"- Priority notes right now: {focus}.\n\n"
         "**Next 10 Minutes**\n"
-        "1) Open Practice Rooms → Landmark Drills for 3 minutes.\n"
-        "2) Open Pitch Analysis and run note-recognition checks for 4 minutes.\n"
-        "3) Open Learning Tools → Pitch Visualizer for 3 minutes and compare target vs detected notes.\n\n"
+        f"{next_ten}\n\n"
         "Stay relaxed and keep the groove — small clean reps build real skill. 😼"
     )
 
 
-def generate_daily_briefing(summary: dict) -> str:
+def generate_daily_briefing(summary: dict, mode: str) -> str:
     if not client:
-        return fallback_briefing(summary)
+        return fallback_briefing(summary, mode)
+
+    mode_instruction = (
+        "Beginner mode: keep language simple, reduce cognitive load, and emphasize landmarks/fingering fundamentals."
+        if mode == "Beginner"
+        else "Intermediate mode: keep concise but push precision, timing control, and consistency goals."
+    )
 
     prompt = (
         "Create today's Daily Briefing from this learner summary:\n"
+        f"- learning_mode: {mode}\n"
         f"- attempts: {summary['attempts']}\n"
         f"- accuracy_pct: {summary['accuracy_pct']}\n"
         f"- top_focus_notes: {summary['top_focus']}\n"
         f"- top_win_notes: {summary['top_wins']}\n"
         f"- recent_modules: {summary['recent_modules']}\n"
+        f"- mode_instruction: {mode_instruction}\n"
         "Use markdown bullets and keep it concise for phone reading."
     )
 
@@ -186,15 +208,17 @@ def generate_daily_briefing(summary: dict) -> str:
         return response.text
     except Exception as exc:
         st.warning(f"AI briefing fallback used ({exc}).")
-        return fallback_briefing(summary)
+        return fallback_briefing(summary, mode)
 
 
 created, message = ensure_practice_log_csv()
 rows = load_practice_rows(limit=300)
 summary = build_summary(rows)
+learning_mode = st.session_state.get("experience_mode", "Beginner")
 
 st.title("😼 AI Mentor")
 st.write("Daily Briefing from your recent practice history.")
+st.caption(f"Learning Mode: **{learning_mode}**")
 
 show_page_quickstart(
     title="How to use AI Mentor",
@@ -218,7 +242,7 @@ with metric_col3:
     st.metric("Focus Notes", len(summary["top_focus"]))
 
 if st.button("✨ Generate Daily Briefing", use_container_width=True, type="primary"):
-    briefing = generate_daily_briefing(summary)
+    briefing = generate_daily_briefing(summary, learning_mode)
     st.session_state["daily_briefing"] = briefing
 
 if st.session_state.get("daily_briefing"):
