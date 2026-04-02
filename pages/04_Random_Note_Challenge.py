@@ -5,12 +5,25 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from utils import initialize_session_state, render_sidebar_navigation, apply_mobile_practice_styles, show_recommended_next
+from utils import (
+    initialize_session_state,
+    render_sidebar_navigation,
+    apply_mobile_practice_styles,
+    show_recommended_next,
+    log_practice_attempt,
+    mark_daily_practice_presence,
+)
 
 st.set_page_config(page_title="Random Note Challenge", page_icon="🎲", layout="wide")
 initialize_session_state()
 render_sidebar_navigation("pages/04_Random_Note_Challenge.py")
 apply_mobile_practice_styles()
+
+mark_daily_practice_presence(
+    module="Random Note Challenge",
+    source="auto_random_note_open",
+    feedback="Visited Random Note Challenge",
+)
 
 st.title("🎲 Random Note Challenge")
 st.write("Generate a random note, then head to Pitch Analysis for a recognition check.")
@@ -23,6 +36,13 @@ with challenge_col1:
         random_note = f"{random.choice(note_names)}{random.choice(octaves)}"
         st.session_state['pitch_challenge_note'] = random_note
         st.session_state['target_key'] = random_note
+        log_practice_attempt(
+            module="Random Note Challenge",
+            source="random_note_generated",
+            is_correct=True,
+            target_note=random_note,
+            feedback="Generated random target note",
+        )
         st.rerun()
 
 with challenge_col2:

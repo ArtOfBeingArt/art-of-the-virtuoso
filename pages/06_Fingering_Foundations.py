@@ -12,12 +12,20 @@ from utils import (
     show_page_quickstart,
     show_recommended_next,
     show_piano_map,
+    log_practice_attempt,
+    mark_daily_practice_presence,
 )
 
 st.set_page_config(page_title="Fingering Foundations", page_icon="✋", layout="wide")
 initialize_session_state()
 render_sidebar_navigation("pages/06_Fingering_Foundations.py")
 apply_mobile_practice_styles()
+
+mark_daily_practice_presence(
+    module="Fingering Foundations",
+    source="auto_fingering_open",
+    feedback="Visited Fingering Foundations",
+)
 
 st.title("✋ Fingering Foundations")
 st.write("Build reliable finger habits before speed work.")
@@ -49,6 +57,13 @@ if st.button("Generate Finger Cue", use_container_width=True, type="primary"):
     finger = random.choice([1, 2, 3, 4, 5])
     note_map = {1: "C4", 2: "D4", 3: "E4", 4: "F4", 5: "G4"}
     st.session_state['finger_foundation_target'] = (finger, note_map[finger])
+    log_practice_attempt(
+        module="Fingering Foundations",
+        source="finger_cue_generated",
+        is_correct=True,
+        target_note=note_map[finger],
+        feedback=f"Generated finger cue {finger}->{note_map[finger]}",
+    )
     st.rerun()
 
 if st.session_state.get('finger_foundation_target'):

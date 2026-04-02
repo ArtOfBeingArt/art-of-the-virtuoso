@@ -8,8 +8,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from utils import (
     get_gemini_client,
+    show_gemini_key_diagnostics,
     PIANO_COACH_INSTRUCTIONS,
     initialize_session_state,
+    log_practice_attempt,
+    mark_daily_practice_presence,
     render_sidebar_navigation,
     apply_mobile_practice_styles,
     show_recommended_next,
@@ -21,8 +24,15 @@ render_sidebar_navigation("pages/02_Landmark_Drills.py")
 apply_mobile_practice_styles()
 client = get_gemini_client()
 
+mark_daily_practice_presence(
+    module="Landmark Drills",
+    source="auto_landmark_open",
+    feedback="Visited Landmark Drills",
+)
+
 st.title("🎯 Landmark Drills")
 st.write("Master the three essential tactile anchors: **F**, **B**, and **C4**.")
+show_gemini_key_diagnostics()
 
 landmark_fingering = {
     "C4": "Suggested fingering: RH 1 (thumb) in C-position.",
@@ -39,6 +49,13 @@ with drill_col1:
         st.session_state['target_key'] = target
         st.session_state['current_drill'] = "landmark"
         st.session_state['wait_mode'] = True
+        log_practice_attempt(
+            module="Landmark Drills",
+            source="landmark_drill_start",
+            is_correct=True,
+            target_note=target,
+            feedback="Started landmark drill",
+        )
         if client:
             try:
                 prompt = f"Ask the student to find {target} using haptic cues (group patterns of black keys). Keep it brief and encouraging."

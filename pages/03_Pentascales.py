@@ -4,12 +4,25 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from utils import initialize_session_state, render_sidebar_navigation, apply_mobile_practice_styles, show_recommended_next
+from utils import (
+    initialize_session_state,
+    render_sidebar_navigation,
+    apply_mobile_practice_styles,
+    show_recommended_next,
+    log_practice_attempt,
+    mark_daily_practice_presence,
+)
 
 st.set_page_config(page_title="Pentascales", page_icon="🎼", layout="wide")
 initialize_session_state()
 render_sidebar_navigation("pages/03_Pentascales.py")
 apply_mobile_practice_styles()
+
+mark_daily_practice_presence(
+    module="Pentascales",
+    source="auto_pentascales_open",
+    feedback="Visited Pentascales",
+)
 
 st.title("🎼 Pentascales")
 st.write("Build dexterity with five-finger patterns.")
@@ -36,6 +49,13 @@ with penta_col2:
         st.session_state['pentascale_index'] = 0
         st.session_state['wait_mode'] = True
         st.session_state['drill_instruction'] = f"Play the {selected_penta}: {' → '.join(pattern)}"
+        log_practice_attempt(
+            module="Pentascales",
+            source="pentascale_drill_start",
+            is_correct=True,
+            target_note=pattern[0],
+            feedback=f"Started {selected_penta}",
+        )
         st.rerun()
 
 if st.session_state.get('pentascale_pattern') and st.session_state.get('current_drill') == "pentascale":

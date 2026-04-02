@@ -9,16 +9,80 @@ import os
 import sqlite3
 import csv
 import io
+import smtplib
+from collections import Counter
 from datetime import date
 from datetime import datetime
 from pathlib import Path
+from email.message import EmailMessage
 from google import genai
 from google.genai import types
 
 # --- GEMINI CLIENT SETUP ---
+def _resolve_gemini_api_key_with_source() -> tuple[str | None, str]:
+    """Resolve Gemini API key and identify where it came from."""
+    env_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+    if env_key:
+        return env_key, "environment"
+
+    try:
+        direct_secret = (st.secrets.get("GEMINI_API_KEY") or "").strip()
+        if direct_secret:
+            return direct_secret, "secrets:GEMINI_API_KEY"
+
+        api_block = st.secrets.get("api", {})
+        if isinstance(api_block, dict):
+            nested_secret = (
+                api_block.get("GEMINI_API_KEY")
+                or api_block.get("gemini_api_key")
+                or ""
+            ).strip()
+            if nested_secret:
+                return nested_secret, "secrets:api"
+    except Exception:
+        return None, "not_configured"
+
+    return None, "not_configured"
+
+
+def _resolve_gemini_api_key() -> str | None:
+    """Resolve Gemini API key from environment first, then Streamlit secrets."""
+    api_key, _ = _resolve_gemini_api_key_with_source()
+    return api_key
+
+
+def get_gemini_key_source() -> str:
+    """Return a safe diagnostic label for Gemini key source."""
+    _, source = _resolve_gemini_api_key_with_source()
+    return source
+
+
+def _is_streamlit_cloud_runtime() -> bool:
+    """Best-effort check for Streamlit Cloud runtime."""
+    cloud_markers = [
+        os.getenv("STREAMLIT_SHARING_MODE"),
+        os.getenv("STREAMLIT_CLOUD"),
+        os.getenv("IS_STREAMLIT_CLOUD"),
+        os.getenv("STREAMLIT_RUNTIME"),
+    ]
+    return any(bool(marker) for marker in cloud_markers)
+
+
+def show_gemini_key_diagnostics():
+    """Render a compact, non-sensitive Gemini key source caption."""
+    source = get_gemini_key_source()
+    if source == "not_configured":
+        st.caption("⚠️ AI key source: not configured")
+        st.caption("Fix: Streamlit Cloud → App Settings → Secrets, then add GEMINI_API_KEY.")
+        if not _is_streamlit_cloud_runtime():
+            st.caption("Local dev: set GEMINI_API_KEY in your shell or in .streamlit/secrets.toml.")
+    else:
+        st.caption(f"✅ AI key source: {source}")
+
+
 def get_gemini_client():
     """Initialize Gemini client if API key is available."""
-    api_key = os.getenv('GEMINI_API_KEY')
+    api_key = _resolve_gemini_api_key()
     return genai.Client(api_key=api_key) if api_key else None
 
 # --- PIANO COACH INSTRUCTIONS (Single Source of Truth) ---
@@ -35,6 +99,26 @@ Context:
 
 UTILITIES_NOTE = "Need extra self-guided reps? Open Learning Tools from the sidebar/menu for Sound Check, Touch Lab, Rhythm Room, Theory Games, and Pitch Visualizer in one place."
 PRACTICE_DB_NAME = "practice_logs.db"
+PRACTICE_LOG_FIELDS = [
+    "timestamp_utc",
+    "module",
+    "source",
+    "target_note",
+    "detected_note",
+    "is_correct",
+    "feedback",
+]
+
+JAZZ_CAT_PERSONA = """
+You are 'Jazz Cat' - a laid-back, encouraging AI music teacher.
+Voice: calm, concise, supportive, groove-oriented.
+Goal: tell the student exactly what to practice next based on recent progress.
+Style rules:
+- Keep it practical and specific.
+- Give a short Daily Briefing with 3 sections: Wins, Focus, Next 10 Minutes.
+- In Next 10 Minutes, provide numbered steps with exact pages to open.
+- Include one short vibe-based encouragement line.
+"""
 
 # --- FLASH FEEDBACK CSS ---
 FLASH_CSS = """
@@ -361,6 +445,442 @@ def get_recent_attempts(limit: int = 25) -> list[dict]:
     return [dict(row) for row in rows]
 
 
+def get_total_attempt_count() -> int:
+    """Return lifetime count of logged practice attempts."""
+    init_practice_db()
+    conn = sqlite3.connect(_practice_db_path())
+    row = conn.execute("SELECT COUNT(*) FROM practice_attempts").fetchone()
+    conn.close()
+    return int(row[0]) if row and len(row) > 0 else 0
+
+
+def get_today_attempt_count() -> int:
+    """Return count of practice attempts logged today (UTC)."""
+    init_practice_db()
+    today_utc = datetime.utcnow().date().isoformat()
+    conn = sqlite3.connect(_practice_db_path())
+    row = conn.execute(
+        "SELECT COUNT(*) FROM practice_attempts WHERE DATE(timestamp_utc) = ?",
+        (today_utc,),
+    ).fetchone()
+    conn.close()
+    return int(row[0]) if row and len(row) > 0 else 0
+
+
+def _resolve_progress_email_config() -> tuple[dict | None, str]:
+    """Resolve SMTP config for progress email from env or Streamlit secrets."""
+    host = (os.getenv("PROGRESS_EMAIL_SMTP_HOST") or os.getenv("SMTP_HOST") or "").strip()
+    port_raw = (os.getenv("PROGRESS_EMAIL_SMTP_PORT") or os.getenv("SMTP_PORT") or "587").strip()
+    username = (os.getenv("PROGRESS_EMAIL_SMTP_USERNAME") or os.getenv("SMTP_USERNAME") or "").strip()
+    password = (os.getenv("PROGRESS_EMAIL_SMTP_PASSWORD") or os.getenv("SMTP_PASSWORD") or "").strip()
+    sender = (os.getenv("PROGRESS_EMAIL_FROM") or os.getenv("SMTP_FROM") or username or "").strip()
+    use_tls_raw = (os.getenv("PROGRESS_EMAIL_SMTP_USE_TLS") or os.getenv("SMTP_USE_TLS") or "1").strip().lower()
+
+    try:
+        progress_mail = st.secrets.get("progress_email", {})
+        if isinstance(progress_mail, dict):
+            host = (host or progress_mail.get("smtp_host") or "").strip()
+            port_raw = str(progress_mail.get("smtp_port") or port_raw).strip()
+            username = (username or progress_mail.get("smtp_username") or "").strip()
+            password = (password or progress_mail.get("smtp_password") or "").strip()
+            sender = (sender or progress_mail.get("from_email") or username or "").strip()
+            use_tls_raw = str(progress_mail.get("smtp_use_tls") or use_tls_raw).strip().lower()
+    except Exception:
+        pass
+
+    if not host:
+        return None, "Missing SMTP host (set PROGRESS_EMAIL_SMTP_HOST or progress_email.smtp_host)."
+
+    try:
+        port = int(port_raw)
+    except ValueError:
+        return None, "SMTP port must be a valid integer."
+
+    if not sender:
+        return None, "Missing sender email (set PROGRESS_EMAIL_FROM or SMTP username)."
+
+    use_tls = use_tls_raw in {"1", "true", "yes", "on"}
+    cfg = {
+        "host": host,
+        "port": port,
+        "username": username,
+        "password": password,
+        "sender": sender,
+        "use_tls": use_tls,
+    }
+    return cfg, ""
+
+
+def is_progress_email_configured() -> tuple[bool, str]:
+    """Return whether SMTP config for progress email appears valid."""
+    cfg, err = _resolve_progress_email_config()
+    if not cfg:
+        return False, err
+    return True, "SMTP config detected."
+
+
+def _build_progress_email_body(limit: int = 20) -> str:
+    """Create plain-text daily progress snapshot for email delivery."""
+    rows = load_practice_log_rows(limit=300)
+    summary = build_practice_summary(rows)
+    recent = get_recent_attempts(limit=limit)
+    mode = st.session_state.get("experience_mode", "Beginner")
+
+    top_focus = ", ".join(summary.get("top_focus", [])[:5]) or "None yet"
+    top_wins = ", ".join(summary.get("top_wins", [])[:5]) or "None yet"
+    recent_modules = ", ".join(summary.get("recent_modules", [])[:5]) or "None yet"
+
+    lines = [
+        "Art of the Virtuoso - Daily Progress Snapshot",
+        f"Generated (UTC): {datetime.utcnow().replace(microsecond=0).isoformat()}Z",
+        "",
+        "Summary",
+        f"- Learning mode: {mode}",
+        f"- Lifetime logged events: {get_total_attempt_count()}",
+        f"- Logged today (UTC): {get_today_attempt_count()}",
+        f"- Recent attempts window: {summary.get('attempts', 0)}",
+        f"- Recent accuracy: {summary.get('accuracy_pct', 0.0)}%",
+        f"- Top focus notes: {top_focus}",
+        f"- Top win notes: {top_wins}",
+        f"- Recent modules: {recent_modules}",
+        "",
+        f"Most recent {len(recent)} events",
+    ]
+
+    if not recent:
+        lines.append("- No events logged yet.")
+    else:
+        for row in recent:
+            ts = row.get("timestamp_utc", "")
+            module = row.get("module", "")
+            source = row.get("source", "")
+            target = row.get("target_note", "") or "-"
+            detected = row.get("detected_note", "") or "-"
+            raw_correct = str(row.get("is_correct", "0")).strip().lower()
+            status = "ok" if raw_correct in {"1", "true", "yes"} else "miss"
+            lines.append(f"- {ts} | {module} | {source} | target:{target} | detected:{detected} | {status}")
+
+    return "\n".join(lines)
+
+
+def send_progress_email_now(recipient_email: str) -> tuple[bool, str]:
+    """Send a progress snapshot email immediately to the provided recipient."""
+    recipient = (recipient_email or "").strip()
+    if not recipient:
+        return False, "Recipient email is required."
+
+    config, err = _resolve_progress_email_config()
+    if not config:
+        return False, err
+
+    subject_date = datetime.utcnow().date().isoformat()
+    msg = EmailMessage()
+    msg["Subject"] = f"Art of the Virtuoso - Daily Progress ({subject_date} UTC)"
+    msg["From"] = config["sender"]
+    msg["To"] = recipient
+    msg.set_content(_build_progress_email_body(limit=20))
+
+    try:
+        with smtplib.SMTP(config["host"], config["port"], timeout=25) as server:
+            if config["use_tls"]:
+                server.starttls()
+            if config["username"] and config["password"]:
+                server.login(config["username"], config["password"])
+            server.send_message(msg)
+    except Exception as exc:
+        return False, f"Email send failed: {exc}"
+
+    return True, f"Progress email sent to {recipient}."
+
+
+def maybe_send_scheduled_progress_email() -> tuple[bool, str]:
+    """Send scheduled daily progress email once per UTC day, after configured hour."""
+    enabled = get_app_setting("daily_email_enabled", "0") == "1"
+    if not enabled:
+        return False, "Daily email disabled."
+
+    recipient = (get_app_setting("daily_email_recipient", "") or "").strip()
+    if not recipient:
+        return False, "Daily email recipient not configured."
+
+    hour_raw = get_app_setting("daily_email_hour_utc", "12") or "12"
+    try:
+        send_hour_utc = max(0, min(23, int(hour_raw)))
+    except ValueError:
+        send_hour_utc = 12
+
+    now = datetime.utcnow()
+    today = now.date().isoformat()
+    if now.hour < send_hour_utc:
+        return False, "Scheduled send hour not reached yet."
+
+    last_success_date = (get_app_setting("daily_email_last_sent_date", "") or "").strip()
+    if last_success_date == today:
+        return False, "Daily email already sent today."
+
+    last_attempt_date = (get_app_setting("daily_email_last_attempt_date", "") or "").strip()
+    if last_attempt_date == today:
+        return False, "Daily email already attempted today."
+
+    set_app_setting("daily_email_last_attempt_date", today)
+    success, message = send_progress_email_now(recipient)
+    set_app_setting("daily_email_last_result", message)
+    if success:
+        set_app_setting("daily_email_last_sent_date", today)
+    return success, message
+
+
+def mark_daily_practice_presence(
+    module: str = "Practice Rooms",
+    source: str = "auto_session_start",
+    feedback: str = "Auto daily presence log",
+) -> bool:
+    """Log a single daily presence entry to avoid empty-history confusion."""
+    init_practice_db()
+    today_utc = datetime.utcnow().date().isoformat()
+
+    conn = sqlite3.connect(_practice_db_path())
+    existing = conn.execute(
+        """
+        SELECT 1
+        FROM practice_attempts
+        WHERE source = ? AND DATE(timestamp_utc) = ?
+        LIMIT 1
+        """,
+        (source, today_utc),
+    ).fetchone()
+    conn.close()
+
+    if existing:
+        return False
+
+    log_practice_attempt(
+        module=module,
+        source=source,
+        is_correct=True,
+        feedback=feedback,
+    )
+    return True
+
+
+def get_last_practice_timestamp() -> str | None:
+    """Return latest practice timestamp_utc, if any."""
+    init_practice_db()
+    conn = sqlite3.connect(_practice_db_path())
+    row = conn.execute(
+        """
+        SELECT timestamp_utc
+        FROM practice_attempts
+        ORDER BY timestamp_utc DESC
+        LIMIT 1
+        """
+    ).fetchone()
+    conn.close()
+    if row and len(row) > 0:
+        return row[0]
+    return None
+
+
+def _practice_log_csv_path() -> Path:
+    """Return the app-level practice_log.csv path."""
+    return Path(__file__).resolve().parent / "practice_log.csv"
+
+
+def sync_practice_log_csv_from_db(limit: int = 5000) -> tuple[bool, str]:
+    """Mirror recent DB attempts into practice_log.csv so AI briefing has a stable log file."""
+    recent = get_recent_attempts(limit=limit)
+    rows = []
+    for row in reversed(recent):
+        rows.append(
+            {
+                "timestamp_utc": row.get("timestamp_utc", ""),
+                "module": row.get("module", ""),
+                "source": row.get("source", ""),
+                "target_note": row.get("target_note", ""),
+                "detected_note": row.get("detected_note", ""),
+                "is_correct": row.get("is_correct", ""),
+                "feedback": "",
+            }
+        )
+
+    log_path = _practice_log_csv_path()
+    was_missing = not log_path.exists()
+    with log_path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=PRACTICE_LOG_FIELDS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    if was_missing:
+        if rows:
+            return True, f"Created practice_log.csv and seeded {len(rows)} rows from your existing history."
+        return True, "Created empty practice_log.csv with headers."
+    return False, ""
+
+
+def load_practice_log_rows(limit: int = 300) -> list[dict]:
+    """Load recent rows from practice_log.csv."""
+    log_path = _practice_log_csv_path()
+    if not log_path.exists():
+        return []
+
+    with log_path.open("r", newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        rows = [row for row in reader]
+
+    return rows[-limit:] if len(rows) > limit else rows
+
+
+def build_practice_summary(rows: list[dict]) -> dict:
+    """Create a compact practice summary for daily briefing."""
+    if not rows:
+        return {
+            "attempts": 0,
+            "accuracy_pct": 0.0,
+            "top_focus": [],
+            "top_wins": [],
+            "recent_modules": [],
+        }
+
+    attempts = len(rows)
+    correct = 0
+    note_stats = {}
+    module_counter = Counter()
+
+    for row in rows:
+        module_counter[row.get("module", "Unknown")] += 1
+        target = (row.get("target_note") or "").strip()
+        if target:
+            note_stats.setdefault(target, {"correct": 0, "incorrect": 0})
+
+        raw_correct = str(row.get("is_correct", "0")).strip().lower()
+        is_correct = raw_correct in {"1", "true", "yes"}
+        if is_correct:
+            correct += 1
+            if target:
+                note_stats[target]["correct"] += 1
+        elif target:
+            note_stats[target]["incorrect"] += 1
+
+    accuracy_pct = round((correct / attempts) * 100, 1) if attempts else 0.0
+    focus_ranked = sorted(
+        note_stats.items(),
+        key=lambda item: (item[1]["incorrect"], -item[1]["correct"]),
+        reverse=True,
+    )
+    win_ranked = sorted(
+        note_stats.items(),
+        key=lambda item: (item[1]["correct"], -item[1]["incorrect"]),
+        reverse=True,
+    )
+
+    top_focus = [n for n, s in focus_ranked if s["incorrect"] > 0][:5]
+    top_wins = [n for n, s in win_ranked if s["correct"] > 0][:5]
+
+    return {
+        "attempts": attempts,
+        "accuracy_pct": accuracy_pct,
+        "top_focus": top_focus,
+        "top_wins": top_wins,
+        "recent_modules": [m for m, _ in module_counter.most_common(4)],
+    }
+
+
+def _fallback_next_ten(mode: str) -> str:
+    if mode == "Intermediate":
+        return (
+            "1) Open Practice Rooms -> Pentascales for 3 minutes (clean tempo, no tension).\n"
+            "2) Open Pitch Analysis for 4 minutes of note-recognition + sing-then-play reps.\n"
+            "3) Open Learning Tools -> Rhythm Room or Pitch Visualizer for 3 minutes to tighten timing/intonation."
+        )
+    return (
+        "1) Open Practice Rooms -> Landmark Drills for 3 minutes.\n"
+        "2) Open Pitch Analysis and run note-recognition checks for 4 minutes.\n"
+        "3) Open Learning Tools -> Pitch Visualizer for 3 minutes and compare target vs detected notes."
+    )
+
+
+def fallback_daily_briefing(summary: dict, mode: str) -> str:
+    """Create deterministic local daily briefing when AI is unavailable."""
+    attempts = summary["attempts"]
+    acc = summary["accuracy_pct"]
+    focus = ", ".join(summary["top_focus"][:3]) or "C4, F4, B4"
+    wins = ", ".join(summary["top_wins"][:3]) or "steady effort"
+
+    return (
+        "**Wins**\n"
+        f"- Logged {attempts} recent reps with ~{acc}% accuracy.\n"
+        f"- Stronger notes lately: {wins}.\n\n"
+        "**Focus**\n"
+        f"- Priority notes right now: {focus}.\n\n"
+        "**Next 10 Minutes**\n"
+        f"{_fallback_next_ten(mode)}\n\n"
+        "Stay relaxed and keep the groove - small clean reps build real skill."
+    )
+
+
+def generate_daily_briefing(summary: dict, mode: str, client=None) -> str:
+    """Generate AI daily briefing using Gemini, with reliable fallback."""
+    if not client:
+        client = get_gemini_client()
+    if not client:
+        return fallback_daily_briefing(summary, mode)
+
+    mode_instruction = (
+        "Beginner mode: keep language simple, reduce cognitive load, and emphasize landmarks/fingering fundamentals."
+        if mode == "Beginner"
+        else "Intermediate mode: keep concise but push precision, timing control, and consistency goals."
+    )
+
+    prompt = (
+        "Create today's Daily Briefing from this learner summary:\n"
+        f"- learning_mode: {mode}\n"
+        f"- attempts: {summary['attempts']}\n"
+        f"- accuracy_pct: {summary['accuracy_pct']}\n"
+        f"- top_focus_notes: {summary['top_focus']}\n"
+        f"- top_win_notes: {summary['top_wins']}\n"
+        f"- recent_modules: {summary['recent_modules']}\n"
+        f"- mode_instruction: {mode_instruction}\n"
+        "Use markdown bullets and keep it concise for phone reading."
+    )
+
+    try:
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            config=types.GenerateContentConfig(system_instruction=JAZZ_CAT_PERSONA),
+            contents=[prompt],
+        )
+        return response.text
+    except Exception:
+        return fallback_daily_briefing(summary, mode)
+
+
+def get_or_create_daily_briefing(limit: int = 300, force_refresh: bool = False) -> tuple[str, dict, tuple[bool, str]]:
+    """Return cached-or-fresh daily briefing text and summary for the current day."""
+    creation_info = sync_practice_log_csv_from_db()
+    rows = load_practice_log_rows(limit=limit)
+    summary = build_practice_summary(rows)
+    mode = st.session_state.get("experience_mode", "Beginner")
+
+    cache_key = (
+        date.today().isoformat(),
+        mode,
+        summary.get("attempts", 0),
+        summary.get("accuracy_pct", 0.0),
+        tuple(summary.get("top_focus", [])),
+        tuple(summary.get("top_wins", [])),
+    )
+
+    if not force_refresh and st.session_state.get("daily_briefing_cache_key") == cache_key:
+        cached = st.session_state.get("daily_briefing", "")
+        if cached:
+            return cached, summary, creation_info
+
+    briefing = generate_daily_briefing(summary, mode)
+    st.session_state["daily_briefing"] = briefing
+    st.session_state["daily_briefing_cache_key"] = cache_key
+    return briefing, summary, creation_info
+
+
 def export_attempts_csv() -> str:
     """Export all attempts as CSV text."""
     init_practice_db()
@@ -638,3 +1158,6 @@ def initialize_session_state():
 
     # Sync persisted practice metrics
     sync_session_metrics_from_db()
+
+    # Best-effort daily email delivery (runs silently once/day when due).
+    maybe_send_scheduled_progress_email()

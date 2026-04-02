@@ -1,15 +1,46 @@
 import streamlit as st
+from datetime import datetime
 
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from utils import initialize_session_state, show_piano_map, show_utilities_note, render_sidebar_navigation, apply_mobile_practice_styles, show_page_quickstart, show_recommended_next
+from utils import (
+    initialize_session_state,
+    show_piano_map,
+    show_utilities_note,
+    render_sidebar_navigation,
+    apply_mobile_practice_styles,
+    show_page_quickstart,
+    show_recommended_next,
+    mark_daily_practice_presence,
+    get_last_practice_timestamp,
+)
 
 st.set_page_config(page_title="Practice Rooms", page_icon="🎹", layout="wide")
 initialize_session_state()
 render_sidebar_navigation("pages/01_Practice_Rooms.py")
 apply_mobile_practice_styles()
+
+logged_today = mark_daily_practice_presence(
+    module="Practice Rooms",
+    source="auto_session_start",
+    feedback="Auto daily presence from Practice Rooms",
+)
+
+if logged_today:
+    st.toast("Daily session saved", icon="✅")
+    st.success("Today's session is logged.")
+else:
+    st.caption("Today's session already logged.")
+
+last_saved_ts = get_last_practice_timestamp()
+if last_saved_ts:
+    try:
+        last_saved_dt = datetime.fromisoformat(last_saved_ts)
+        st.caption(f"Last saved: {last_saved_dt.strftime('%Y-%m-%d %H:%M UTC')}")
+    except ValueError:
+        st.caption(f"Last saved: {last_saved_ts}")
 
 st.title("🎹 Practice Rooms")
 st.write("Choose a room from the sidebar/menu and focus on one skill at a time.")

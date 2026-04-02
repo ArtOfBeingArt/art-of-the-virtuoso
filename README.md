@@ -21,6 +21,57 @@ Use the sidebar pages:
 - **Progress**
 - **Songs**
 
+## AI Key Setup
+
+Features like AI Mentor, Pitch Analysis, and AI feedback require a Gemini API key.
+
+- **Streamlit Cloud**: App Settings → Secrets, then add `GEMINI_API_KEY = "your_key_here"`
+- **Local dev (shell)**: `export GEMINI_API_KEY="your_key_here"`
+- **Local dev (secrets file)**: create `.streamlit/secrets.toml` with:
+
+```toml
+GEMINI_API_KEY = "your_key_here"
+```
+
+If no key is configured, the app shows a non-sensitive diagnostics caption and falls back where possible.
+
+## Daily Progress Email (Optional)
+
+You can enable daily progress emails from the AI Mentor page.
+
+1. Open AI Mentor -> Daily Email Delivery.
+2. Enter recipient email and UTC send hour.
+3. Save settings, then use Send Test Email Now.
+
+SMTP config must be set via environment variables or Streamlit secrets.
+
+Environment variables (preferred names):
+
+- `PROGRESS_EMAIL_SMTP_HOST`
+- `PROGRESS_EMAIL_SMTP_PORT` (default `587`)
+- `PROGRESS_EMAIL_SMTP_USERNAME`
+- `PROGRESS_EMAIL_SMTP_PASSWORD`
+- `PROGRESS_EMAIL_FROM`
+- `PROGRESS_EMAIL_SMTP_USE_TLS` (`1` or `0`, default `1`)
+
+Equivalent generic fallbacks are also supported:
+
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_USE_TLS`
+
+Streamlit secrets alternative:
+
+```toml
+[progress_email]
+smtp_host = "smtp.example.com"
+smtp_port = 587
+smtp_username = "your_username"
+smtp_password = "your_password"
+from_email = "your_sender@example.com"
+smtp_use_tls = true
+```
+
+Note: delivery is best-effort and runs when the app is active/open after your configured UTC hour.
+
 ## Practice Rooms Structure
 
 The old single **Practice** page is now split into focused rooms:

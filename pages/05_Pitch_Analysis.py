@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from utils import (
     get_gemini_client,
+    show_gemini_key_diagnostics,
     PIANO_COACH_INSTRUCTIONS,
     show_flash,
     initialize_session_state,
@@ -27,6 +28,7 @@ client = get_gemini_client()
 
 st.title("🎤 Pitch Analysis")
 st.write("Use Pitch Check, Sing Then Play, and Touch Lab in one room.")
+show_gemini_key_diagnostics()
 
 show_page_quickstart(
     title="How to use Pitch Analysis",
@@ -56,6 +58,258 @@ def note_to_value(note: str | None):
     if name not in NOTE_INDEX:
         return None
     return octave * 12 + NOTE_INDEX[name]
+
+
+def _extract_cents_from_text(text: str) -> float | None:
+    """Extract cents from model text if present (supports +/- forms)."""
+    patterns = [
+        r"([+-]?\d+(?:\.\d+)?)\s*cents?",
+        r"cents?\s*[:=]\s*([+-]?\d+(?:\.\d+)?)",
+        r"([+-]?\d+(?:\.\d+)?)\s*c",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            try:
+                return float(match.group(1))
+            except ValueError:
+                continue
+    return None
+
+
+def _compute_cents_offset(target_note: str | None, detected_note: str | None, response_text: str | None = None) -> float | None:
+    """Compute detected-minus-target cents; prefer model-reported value when available."""
+    if response_text:
+        parsed = _extract_cents_from_text(response_text)
+        if parsed is not None:
+            return parsed
+
+    target_val = note_to_value(target_note)
+    detected_val = note_to_value(detected_note)
+    if target_val is None or detected_val is None:
+        return None
+    return float((detected_val - target_val) * 100)
+
+
+def _tuner_direction(cents: float | None) -> tuple[str, str]:
+    """Return (label, arrow) guidance for pitch correction."""
+    if cents is None:
+        return "Waiting for pitch data", "-"
+    if cents <= -5:
+        return "Higher", "↑"
+    if cents >= 5:
+        return "Lower", "↓"
+    return "In Tune", "✓"
+
+
+def render_sticky_mini_tuner(target_note: str | None, detected_note: str | None, cents: float | None):
+    """Render a sticky, mobile-first mini tuner strip that remains visible while scrolling."""
+    direction_label, direction_arrow = _tuner_direction(cents)
+    has_data = target_note is not None and detected_note is not None and cents is not None
+    clamped_cents = max(-50.0, min(50.0, float(cents))) if cents is not None else 0.0
+    needle_percent = ((clamped_cents + 50.0) / 100.0) * 100.0
+
+    in_tune_now = bool(cents is not None and abs(cents) <= 5)
+    was_in_tune = bool(st.session_state.get("mini_tuner_prev_in_tune", False))
+    pulse_lock = in_tune_now and not was_in_tune
+    st.session_state["mini_tuner_prev_in_tune"] = in_tune_now
+
+    note_line = f"{target_note} -> {detected_note}" if has_data else "Waiting for target + detected note"
+    cents_line = f"{cents:+.1f} cents" if cents is not None else "-- cents"
+    card_class = "mini-tuner-card pulse-lock" if pulse_lock else "mini-tuner-card"
+
+    st.markdown(
+        f"""
+        <style>
+        @keyframes lock-green {{
+            0% {{
+                background: #040916;
+                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+            }}
+            45% {{
+                background: #052e1a;
+                box-shadow: 0 0 0 2px #22c55e inset, 0 0 16px rgba(34, 197, 94, 0.7);
+            }}
+            100% {{
+                background: #040916;
+                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+            }}
+        }}
+
+        .mini-tuner-wrap {{
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            margin-top: 0.25rem;
+            margin-bottom: 0.75rem;
+        }}
+
+        .mini-tuner-card {{
+            background: #040916;
+            border: 2px solid #1f2937;
+            border-radius: 12px;
+            padding: 10px 12px;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+        }}
+
+        .mini-tuner-card.pulse-lock {{
+            animation: lock-green 0.4s ease;
+            border-color: #22c55e;
+        }}
+
+        .mini-tuner-top {{
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            color: #f8fafc;
+            margin-bottom: 8px;
+            font-weight: 700;
+        }}
+
+        .mini-tuner-title {{
+            font-size: 0.95rem;
+            letter-spacing: 0.2px;
+        }}
+
+        .mini-tuner-direction {{
+            font-size: 1.05rem;
+            white-space: nowrap;
+        }}
+
+        .mini-tuner-gauge {{
+            position: relative;
+            height: 14px;
+            border-radius: 999px;
+            overflow: hidden;
+            background: linear-gradient(90deg, #b91c1c 0%, #f59e0b 25%, #16a34a 50%, #f59e0b 75%, #b91c1c 100%);
+            border: 1px solid #374151;
+        }}
+
+        .mini-tuner-center {{
+            position: absolute;
+            left: calc(50% - 1px);
+            top: -3px;
+            width: 2px;
+            height: 20px;
+            background: #f8fafc;
+            opacity: 0.95;
+        }}
+
+        .mini-tuner-needle {{
+            position: absolute;
+            left: calc({needle_percent:.2f}% - 2px);
+            top: -4px;
+            width: 4px;
+            height: 22px;
+            border-radius: 3px;
+            background: #111827;
+            border: 1px solid #f8fafc;
+            box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+        }}
+
+        .mini-tuner-meta {{
+            margin-top: 8px;
+            color: #d1d5db;
+            font-size: 0.8rem;
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+        }}
+
+        @media (min-width: 769px) {{
+            .mini-tuner-wrap {{
+                position: static;
+            }}
+        }}
+        </style>
+
+        <div class="mini-tuner-wrap">
+            <div class="{card_class}">
+                <div class="mini-tuner-top">
+                    <div class="mini-tuner-title">Clip-On Tuner</div>
+                    <div class="mini-tuner-direction">{direction_arrow} {direction_label}</div>
+                </div>
+                <div class="mini-tuner-gauge">
+                    <div class="mini-tuner-center"></div>
+                    <div class="mini-tuner-needle"></div>
+                </div>
+                <div class="mini-tuner-meta">
+                    <span>{note_line}</span>
+                    <span>{cents_line}</span>
+                </div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_headstock_tuner(target_note: str | None, detected_note: str | None, cents: float | None):
+    """Render a clip-on-style tuner gauge with high-contrast mobile-first visuals."""
+    st.subheader("🎛️ Headstock Tuner")
+    st.caption("Red = far off, Yellow = close, Green = in tune. Center your note at 0 cents.")
+
+    if target_note is None or detected_note is None or cents is None:
+        st.info("Play or sing a note to populate tuner data.")
+        return
+
+    clamped_cents = max(-50.0, min(50.0, float(cents)))
+    direction_label, direction_arrow = _tuner_direction(cents)
+
+    fig = go.Figure(
+        go.Indicator(
+            mode="gauge+number",
+            value=clamped_cents,
+            number={"suffix": " cents", "font": {"size": 34, "color": "#F8FAFC"}},
+            gauge={
+                "shape": "angular",
+                "axis": {"range": [-50, 50], "tickcolor": "#E5E7EB", "tickwidth": 2},
+                "bar": {"color": "#111827", "thickness": 0.25},
+                "steps": [
+                    {"range": [-50, -20], "color": "#B91C1C"},
+                    {"range": [-20, -5], "color": "#F59E0B"},
+                    {"range": [-5, 5], "color": "#16A34A"},
+                    {"range": [5, 20], "color": "#F59E0B"},
+                    {"range": [20, 50], "color": "#B91C1C"},
+                ],
+                "threshold": {
+                    "line": {"color": "#F8FAFC", "width": 4},
+                    "thickness": 0.85,
+                    "value": clamped_cents,
+                },
+            },
+            title={"text": f"{target_note} target / {detected_note} detected", "font": {"size": 20, "color": "#E5E7EB"}},
+        )
+    )
+
+    fig.update_layout(
+        height=330,
+        margin=dict(l=8, r=8, t=48, b=6),
+        paper_bgcolor="#0B1020",
+        font={"color": "#E5E7EB"},
+    )
+    st.plotly_chart(fig, use_container_width=True)
+
+    st.markdown(
+        f"""
+        <div style="
+            background: #0B1020;
+            border: 2px solid #1F2937;
+            border-radius: 14px;
+            padding: 14px;
+            text-align: center;
+            margin-top: 8px;
+            margin-bottom: 6px;
+        ">
+            <div style="font-size: 56px; line-height: 1; color: #F8FAFC;">{direction_arrow}</div>
+            <div style="font-size: 26px; font-weight: 700; color: #F8FAFC; letter-spacing: 0.5px;">{direction_label}</div>
+            <div style="font-size: 14px; color: #D1D5DB; margin-top: 6px;">{cents:+.1f} cents from target</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def render_pitch_analyzer(target_note: str | None, detected_note: str | None):
@@ -103,10 +357,24 @@ def render_pitch_analyzer(target_note: str | None, detected_note: str | None):
     st.plotly_chart(fig, use_container_width=True)
 
 target = st.session_state.get('target_key')
+render_sticky_mini_tuner(
+    st.session_state.get('target_key'),
+    st.session_state.get('last_detected_note'),
+    st.session_state.get('last_pitch_cents'),
+)
+
 if target:
     st.success(f"Current target note: **{target}**")
 else:
     st.info("No active target note. Generate one in Random Note Challenge or start a drill room.")
+
+st.divider()
+
+render_headstock_tuner(
+    st.session_state.get('target_key'),
+    st.session_state.get('last_detected_note'),
+    st.session_state.get('last_pitch_cents'),
+)
 
 st.divider()
 
@@ -130,7 +398,10 @@ if audio_input:
             try:
                 prompt = "Listen to this audio and report the pitch in scientific notation."
                 if st.session_state.get('target_key'):
-                    prompt += f" Then tell me if it matches {st.session_state['target_key']}."
+                    prompt += (
+                        f" Then compare it to target {st.session_state['target_key']} and include"
+                        " cents offset as detected-minus-target (negative means flat, positive means sharp)."
+                    )
 
                 if client:
                     response = client.models.generate_content(
@@ -152,6 +423,7 @@ if audio_input:
                         recognized = match.group(1)
                         st.session_state['last_detected_note'] = recognized
                         target_note = st.session_state.get('target_key')
+                        st.session_state['last_pitch_cents'] = _compute_cents_offset(target_note, recognized, text)
 
                         if target_note:
                             is_correct = (recognized == target_note)
@@ -197,6 +469,8 @@ if audio_input:
                             )
                             st.info(f"Recognized: {recognized}")
                             show_flash('green')
+                    else:
+                        st.session_state['last_pitch_cents'] = None
                 else:
                     st.info("No API key configured. Pitch analysis unavailable.")
             except Exception as e:

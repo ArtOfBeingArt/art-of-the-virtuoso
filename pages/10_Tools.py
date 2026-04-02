@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from utils import (
     get_gemini_client,
+    show_gemini_key_diagnostics,
     PIANO_COACH_INSTRUCTIONS,
     show_utilities_note,
     initialize_session_state,
@@ -31,6 +32,7 @@ render_sidebar_navigation("pages/10_Tools.py")
 st.title("🧰 Learning Tools")
 st.write("Professional utilities for practice, timing, and theory mastery.")
 show_utilities_note()
+show_gemini_key_diagnostics()
 
 show_page_quickstart(
     title="How to use Learning Tools",

@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from utils import (
     get_gemini_client,
+    show_gemini_key_diagnostics,
     PIANO_COACH_INSTRUCTIONS,
     show_flash,
     show_utilities_note,
@@ -37,6 +38,7 @@ render_sidebar_navigation("pages/20_Progress.py")
 st.title("📊 Progress")
 st.write("Visual analytics of your keyboard mastery journey.")
 show_utilities_note()
+show_gemini_key_diagnostics()
 
 show_page_quickstart(
     title="How to use Progress",
